@@ -1,0 +1,11 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.backends.legacy:build"
+
+[project]
+name = "circuitpython-icm42688"
+version = "0.1.0"
+description = "Async CircuitPython SPI driver for the ICM-42688-P IMU using FIFO"
+license = {text = "MIT"}
+requires-python = ">=3.9"
+dependencies = []

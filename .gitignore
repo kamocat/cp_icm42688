@@ -1,0 +1,10 @@
+# abusio is a local convenience copy — fetch from:
+# https://raw.githubusercontent.com/kamocat/CircuitPython_Async_Busio/main/abusio.py
+abusio.py
+
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
