@@ -16,10 +16,10 @@ Async CircuitPython SPI driver for the **ICM-42688-P** 6-axis IMU (accelerometer
 |-------------|-------------------|-------|
 | VCC | 3V3 | 1.71 – 3.6 V |
 | GND | GND | |
-| SCK | GP18 | SPI clock |
-| SDI | GP19 | MOSI |
-| SDO | GP16 | MISO |
-| CS | GP17 | Active-low chip select |
+| SCK | GP2 | SPI clock |
+| SDI | GP3 | MOSI |
+| SDO | GP0 | MISO |
+| CS | GP1 | Active-low chip select |
 | INT1 | — | Optional; not used by this driver |
 
 ## Quick start
@@ -28,11 +28,11 @@ Async CircuitPython SPI driver for the **ICM-42688-P** 6-axis IMU (accelerometer
 import asyncio, board, digitalio, abusio
 from circuitpython_icm42688 import ICM42688_SPI
 
-cs = digitalio.DigitalInOut(board.GP17)
+cs = digitalio.DigitalInOut(board.GP1)
 cs.direction = digitalio.Direction.OUTPUT
 cs.value = True
 
-spi = abusio.SPI(board.GP18, board.GP19, board.GP16)
+spi = abusio.SPI(board.GP2, board.GP3, board.GP0)
 imu = ICM42688_SPI(spi, cs, accel_range=16, gyro_range=2000, odr=100)
 
 async def main():

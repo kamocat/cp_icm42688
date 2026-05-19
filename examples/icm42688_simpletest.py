@@ -8,10 +8,10 @@ Wiring (Pico 2 W / RP2350):
   ICM-42688-P  →  Pico
   VCC          →  3V3
   GND          →  GND
-  SCK          →  GP18
-  SDI (MOSI)   →  GP19
-  SDO (MISO)   →  GP16
-  CS           →  GP17
+  SCK          →  GP2
+  SDI (MOSI)   →  GP3
+  SDO (MISO)   →  GP0
+  CS           →  GP1
 """
 
 import asyncio
@@ -23,11 +23,11 @@ import abusio
 from circuitpython_icm42688 import ICM42688_SPI
 
 # ── Hardware setup ────────────────────────────────────────────────────────────
-cs = digitalio.DigitalInOut(board.GP17)
+cs = digitalio.DigitalInOut(board.GP1)
 cs.direction = digitalio.Direction.OUTPUT
 cs.value = True  # deselect
 
-spi = abusio.SPI(board.GP18, board.GP19, board.GP16)  # SCK, MOSI, MISO
+spi = abusio.SPI(board.GP2, board.GP3, board.GP0)  # SCK, MOSI, MISO
 imu = ICM42688_SPI(spi, cs, accel_range=16, gyro_range=2000, odr=100)
 
 
