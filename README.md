@@ -78,6 +78,10 @@ Sets the ±°/s range. A smaller range gives finer resolution; a larger range su
 
 | Value | Range | Resolution |
 |-------|-------|------------|
+| `15.625` | ±15.625 °/s | 0.477 m°/s/LSB |
+| `31.25` | ±31.25 °/s | 0.954 m°/s/LSB |
+| `62.5` | ±62.5 °/s | 1.907 m°/s/LSB |
+| `125` | ±125 °/s | 3.815 m°/s/LSB |
 | `250` | ±250 °/s | 7.63 m°/s/LSB |
 | `500` | ±500 °/s | 15.26 m°/s/LSB |
 | `1000` | ±1000 °/s | 30.52 m°/s/LSB |
@@ -91,23 +95,23 @@ Controls how often the sensor produces a new sample. The FIFO accumulates sample
 
 | Value | Rate |
 |-------|------|
-| `1.5625` | 1.5625 Hz |
-| `3.125` | 3.125 Hz |
-| `6.25` | 6.25 Hz |
 | `12.5` | 12.5 Hz |
 | `25` | 25 Hz |
 | `50` | 50 Hz |
 | `100` | 100 Hz |
 | `200` | 200 Hz |
-| `400` | 400 Hz |
-| `800` | 800 Hz |
-| `1600` | 1600 Hz |
+| `1000` | 1000 Hz |
+| `2000` | 2000 Hz |
+| `4000` | 4000 Hz |
+| `8000` | 8000 Hz |
+| `16000` | 16000 Hz |
+| `32000` | 32000 Hz |
 
 The same ODR is applied to both accel and gyro.
 
 ### `baudrate` — SPI clock speed in Hz (default: `8_000_000`)
 
-The ICM-42688-P supports up to **10 MHz** SPI. Reduce this if you experience read errors due to long wires or breadboard capacitance.
+The ICM-42688-P supports up to **24 MHz** SPI. Reduce this if you experience read errors due to long wires or breadboard capacitance.
 
 ## API
 
@@ -124,6 +128,7 @@ Reads all complete 16-byte packets currently in the FIFO in a single DMA burst. 
     "accel":       (x, y, z),   # m/s²
     "gyro":        (x, y, z),   # rad/s
     "temperature": float,        # °C
+    "timestamp":   int,          # µs, 16-bit free-running counter (wraps every ~65 ms)
 }
 ```
 
@@ -137,7 +142,7 @@ Read-only attributes holding the values from the most recent packet returned by 
 
 The sensor is configured in **stream mode**: when the 2 KB FIFO fills up, the oldest packets are silently overwritten. This means `drain()` will never block waiting for the hardware — if you call it too infrequently you lose old data, but you always get the most recent samples.
 
-Each FIFO packet is 16 bytes: 1-byte header + 6 bytes accel + 6 bytes gyro + 1 byte temperature + 2 bytes timestamp (timestamp is read but ignored).
+Each FIFO packet is 16 bytes: 1-byte header + 6 bytes accel + 6 bytes gyro + 1 byte temperature + 2 bytes timestamp. The timestamp is a 16-bit free-running counter at 1 µs resolution that wraps every ~65 ms. Comparing timestamps between consecutive packets gives the exact inter-sample interval; a large gap or non-monotonic jump indicates packets were overwritten before they were read.
 
 ## License
 
