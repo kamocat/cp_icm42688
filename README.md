@@ -5,10 +5,8 @@ Async CircuitPython SPI driver for the **ICM-42688-P** 6-axis IMU (accelerometer
 ## Requirements
 
 - CircuitPython 9+ with `busio` DMA support (`CIRCUITPY_BUSIO_NOBLOCK`)
-- `abusio.py` — **not bundled**; copy it next to your `code.py`:
-  ```
-  curl -fsSL https://raw.githubusercontent.com/kamocat/CircuitPython_Async_Busio/main/abusio.py -o abusio.py
-  ```
+- [`circup`](https://github.com/adafruit/circup) for library installation
+- `abusio` — not in the Adafruit bundle; installed via `circup` as shown below
 
 ## Wiring
 
@@ -23,6 +21,18 @@ Async CircuitPython SPI driver for the **ICM-42688-P** 6-axis IMU (accelerometer
 | INT1 | — | Optional; not used by this driver |
 
 ## Quick start
+
+**1. Install libraries onto your CIRCUITPY drive:**
+
+```bash
+# Copy this driver
+cp -r circuitpython_icm42688 /media/$USER/CIRCUITPY/lib/
+
+# Install abusio (not in the Adafruit bundle — install directly from source)
+circup install --url https://raw.githubusercontent.com/kamocat/CircuitPython_Async_Busio/main/abusio.py
+```
+
+**2. Write your `code.py`:**
 
 ```python
 import asyncio, board, digitalio, abusio
