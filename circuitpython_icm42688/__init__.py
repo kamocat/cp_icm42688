@@ -36,17 +36,21 @@ _G = 9.80665
 _RAD_PER_DEG = math.pi / 180.0
 
 _ACCEL_FS_MAP = {
-    2:  (R.ACCEL_FS_2G,    2),
-    4:  (R.ACCEL_FS_4G,    4),
-    8:  (R.ACCEL_FS_8G,    8),
-    16: (R.ACCEL_FS_16G,  16),
+    2:  (R.ACCEL_FS_2G,   2),
+    4:  (R.ACCEL_FS_4G,   4),
+    8:  (R.ACCEL_FS_8G,   8),
+    16: (R.ACCEL_FS_16G, 16),
 }
 
 _GYRO_FS_MAP = {
-    250:  (R.GYRO_FS_250DPS,   250),
-    500:  (R.GYRO_FS_500DPS,   500),
-    1000: (R.GYRO_FS_1000DPS, 1000),
-    2000: (R.GYRO_FS_2000DPS, 2000),
+    15.625: (R.GYRO_FS_16DPS,    15.625),
+    31.25:  (R.GYRO_FS_31DPS,    31.25),
+    62.5:   (R.GYRO_FS_63DPS,    62.5),
+    125:    (R.GYRO_FS_125DPS,   125),
+    250:    (R.GYRO_FS_250DPS,   250),
+    500:    (R.GYRO_FS_500DPS,   500),
+    1000:   (R.GYRO_FS_1000DPS, 1000),
+    2000:   (R.GYRO_FS_2000DPS, 2000),
 }
 
 _ODR_MAP = {
@@ -58,9 +62,12 @@ _ODR_MAP = {
     50:     R.ODR_50HZ,
     100:    R.ODR_100HZ,
     200:    R.ODR_200HZ,
-    400:    R.ODR_400HZ,
-    800:    R.ODR_800HZ,
-    1600:   R.ODR_1600HZ,
+    1000:   R.ODR_1kHZ,
+    2000:   R.ODR_2kHZ,
+    4000:   R.ODR_4kHZ,
+    8000:   R.ODR_8kHZ,
+    16000:  R.ODR_16kHZ,
+    32000:  R.ODR_32kHZ,
 }
 
 
@@ -70,8 +77,10 @@ class ICM42688_SPI:
     :param spi: An ``abusio.SPI`` instance.
     :param cs: A ``digitalio.DigitalInOut`` configured as output, active-low.
     :param int accel_range: Accelerometer full-scale in g (2, 4, 8, or 16).
-    :param int gyro_range: Gyroscope full-scale in °/s (250, 500, 1000, or 2000).
-    :param odr: Output data rate in Hz (see registers.ODR_* constants).
+    :param gyro_range: Gyroscope full-scale in °/s
+        (15.625, 31.25, 62.5, 125, 250, 500, 1000, or 2000).
+    :param odr: Output data rate in Hz
+        (1.5625, 3.125, 6.25, 12.5, 25, 50, 100, 200, 1000, 2000, 4000, 8000, 16000, or 32000).
     :param int baudrate: SPI clock in Hz; max 10 MHz per datasheet.
     """
 
@@ -93,8 +102,9 @@ class ICM42688_SPI:
         gyro_fs_reg, gyro_range_dps = _GYRO_FS_MAP[gyro_range]
         odr_reg = _ODR_MAP[odr]
 
-        self._accel_config = accel_fs_reg | odr_reg
-        self._gyro_config  = gyro_fs_reg  | odr_reg
+        # FS occupies bits [7:4], ODR bits [3:0]
+        self._accel_config = (accel_fs_reg << 4) | odr_reg
+        self._gyro_config  = (gyro_fs_reg  << 4) | odr_reg
         self._accel_scale  = accel_range_g * _G / 32768.0
         self._gyro_scale   = gyro_range_dps * _RAD_PER_DEG / 32768.0
 

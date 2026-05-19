@@ -43,26 +43,33 @@ FIFO_TMST_EN    = 0x08  # include 2-byte timestamp → 16-byte packets
 FIFO_PACKET_SIZE = 16
 
 # ── Accel full-scale (bits [7:4] of ACCEL_CONFIG0) ──────────────────────────
-ACCEL_FS_2G     = 0x00   # ±2 g   → 16384 LSB/g
-ACCEL_FS_4G     = 0x10   # ±4 g   → 8192 LSB/g
-ACCEL_FS_8G     = 0x20   # ±8 g   → 4096 LSB/g
-ACCEL_FS_16G    = 0x30   # ±16 g  → 2048 LSB/g
+ACCEL_FS_2G     = 0b011   # ±2 g   → 16384 LSB/g
+ACCEL_FS_4G     = 0b010   # ±4 g   → 8192 LSB/g
+ACCEL_FS_8G     = 0b001   # ±8 g   → 4096 LSB/g
+ACCEL_FS_16G    = 0b000   # ±16 g  → 2048 LSB/g
 
 # ── Gyro full-scale (bits [7:4] of GYRO_CONFIG0) ────────────────────────────
-GYRO_FS_250DPS  = 0x00   # ±250  °/s → 131   LSB/°/s
-GYRO_FS_500DPS  = 0x10   # ±500  °/s → 65.5  LSB/°/s
-GYRO_FS_1000DPS = 0x20   # ±1000 °/s → 32.8  LSB/°/s
-GYRO_FS_2000DPS = 0x30   # ±2000 °/s → 16.4  LSB/°/s
+GYRO_FS_16DPS   = 0b111   # ±15.625   °/s → 13107 LSB/°/s
+GYRO_FS_31DPS   = 0b110   # ±31.25
+GYRO_FS_63DPS   = 0b101   # ±62.5
+GYRO_FS_125DPS  = 0b100   # ±125  °/s → 2621  LSB/°/s
+GYRO_FS_250DPS  = 0b011   # ±250  °/s → 131   LSB/°/s
+GYRO_FS_500DPS  = 0b010   # ±500  °/s → 65.5  LSB/°/s
+GYRO_FS_1000DPS = 0b001   # ±1000 °/s → 32.8  LSB/°/s
+GYRO_FS_2000DPS = 0b000   # ±2000 °/s → 16.4  LSB/°/s
 
 # ── ODR (bits [3:0] of ACCEL_CONFIG0 / GYRO_CONFIG0) ────────────────────────
-ODR_1_5625HZ    = 0x00
-ODR_3_125HZ     = 0x01
-ODR_6_25HZ      = 0x02
-ODR_12_5HZ      = 0x03
-ODR_25HZ        = 0x04
-ODR_50HZ        = 0x05
-ODR_100HZ       = 0x06
-ODR_200HZ       = 0x07
-ODR_400HZ       = 0x08
-ODR_800HZ       = 0x09
-ODR_1600HZ      = 0x0A
+ODR_1_5625HZ    = 0b1110
+ODR_3_125HZ     = 0b1101
+ODR_6_25HZ      = 0b1100
+ODR_12_5HZ      = 0b1011
+ODR_25HZ        = 0b1010
+ODR_50HZ        = 0b1001
+ODR_100HZ       = 0b1000
+ODR_200HZ       = 0b0111
+ODR_1kHZ        = 0b0110
+ODR_2kHZ        = 0b0101
+ODR_4kHZ        = 0b0100
+ODR_8kHZ        = 0b0011
+ODR_16kHZ       = 0b0010
+ODR_32kHZ       = 0b0001
