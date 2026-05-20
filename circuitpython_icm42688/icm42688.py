@@ -79,10 +79,13 @@ class ICM42688_SPI:
     :param samplerate: Sample rate in Hz
         (12.5, 25, 50, 100, 200, 1000, 2000, 4000, 8000, 16000, or 32000).
         Note: rates below 12.5 Hz are not supported in accel low-noise mode.
+    :param aaf: Anti-alias filter -3 dB cutoff in Hz (40–4000), or ``None`` to
+        bypass the filter entirely. The nearest entry in the lookup table is
+        used. Defaults to ``None`` (bypass).
     :param int baudrate: SPI clock in Hz; max 24 MHz per datasheet.
     """
 
-    def __init__(self, spi, cs, *, accel_range=2, gyro_range=250, samplerate=1000, baudrate=8_000_000):
+    def __init__(self, spi, cs, *, accel_range=2, gyro_range=250, samplerate=1000, aaf=None, baudrate=8_000_000):
         if not hasattr(spi, "start_transfer"):
             raise ImportError("abusio.SPI with DMA support required")
         if accel_range not in _ACCEL_FS_MAP:
@@ -91,6 +94,10 @@ class ICM42688_SPI:
             raise ValueError(f"gyro_range must be one of {sorted(_GYRO_FS_MAP)}")
         if samplerate not in _ODR_MAP:
             raise ValueError(f"samplerate must be one of {sorted(_ODR_MAP)}")
+        if aaf is not None:
+            aaf = R.aaf_for_hz(aaf)
+        elif samplerate < 8000:
+            aaf = R.aaf_for_hz(samplerate / 2)
 
         self._spi = spi
         self._cs = cs
@@ -105,6 +112,7 @@ class ICM42688_SPI:
         self._gyro_config  = (gyro_fs_reg  << 4) | odr_reg
         self._accel_scale  = accel_range_g * _G / 32768.0
         self._gyro_scale   = gyro_range_dps * _RAD_PER_DEG / 32768.0
+        self._aaf          = aaf
 
         # Last values from most recent drain()
         self.accel = (0.0, 0.0, 0.0)
@@ -145,6 +153,25 @@ class ICM42688_SPI:
             R.FIFO_CONFIG1,
             R.FIFO_ACCEL_EN | R.FIFO_GYRO_EN | R.FIFO_TEMP_EN | R.FIFO_TMST_EN,
         )
+
+        # Configure anti-alias filter (Bank 1)
+        await self._set_bank(1)
+        if self._aaf is None:
+            # Disable AAF on both accel and gyro
+            await self._write_reg(R.ACCEL_CONFIG_STATIC2, 0x01)  # ACCEL_AAF_DIS
+            await self._write_reg(R.GYRO_CONFIG_STATIC2,  0x01)  # GYRO_AAF_DIS
+        else:
+            delt, deltsqr, bitshift = self._aaf
+            # Accel AAF: DELT in bits [7:2], AAF enabled (bit 0 = 0)
+            await self._write_reg(R.ACCEL_CONFIG_STATIC2, (delt << 2) & 0xFC)
+            await self._write_reg(R.ACCEL_CONFIG_STATIC3, deltsqr & 0xFF)
+            await self._write_reg(R.ACCEL_CONFIG_STATIC4, (bitshift << 4) | ((deltsqr >> 8) & 0x0F))
+            # Gyro AAF: DELT in bits [5:0]
+            await self._write_reg(R.GYRO_CONFIG_STATIC3, delt & 0x3F)
+            await self._write_reg(R.GYRO_CONFIG_STATIC4, deltsqr & 0xFF)
+            await self._write_reg(R.GYRO_CONFIG_STATIC5, (bitshift << 4) | ((deltsqr >> 8) & 0x0F))
+            await self._write_reg(R.GYRO_CONFIG_STATIC2, 0x00)  # AAF + NF both enabled
+        await self._set_bank(0)
 
     async def drain(self):
         """Read and return all complete packets currently in the FIFO.
@@ -209,6 +236,10 @@ class ICM42688_SPI:
         return packets
 
     # ── Low-level SPI helpers ────────────────────────────────────────────────
+
+    async def _set_bank(self, bank):
+        """Switch register bank (0–3). Always restore to bank 0 after Bank 1+ access."""
+        await self._write_reg(R.BANK_SEL, bank & 0x07)
 
     async def _write_reg(self, reg, val):
         """Write a single byte to a register."""

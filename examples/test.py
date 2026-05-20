@@ -37,7 +37,7 @@ imu_cs.direction = digitalio.Direction.OUTPUT
 imu_cs.value = True
 
 imu_spi = abusio.SPI(board.GP10, board.GP11, board.GP8)  # SCK, MOSI, MISO
-imu = ICM42688_SPI(imu_spi, imu_cs, accel_range=16, gyro_range=2000, odr=100)
+imu = ICM42688_SPI(imu_spi, imu_cs)
 
 # ── SPI0: Adalogger SD card ───────────────────────────────────────────────────
 sd_spi = abusio.SPI(board.GP18, board.GP19, board.GP16)  # SCK, MOSI, MISO
