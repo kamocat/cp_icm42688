@@ -125,12 +125,11 @@ class ICM42688_SPI:
         # Configure SPI bus (requires sync lock)
         while not self._spi.try_lock():
             await asyncio.sleep(0)
-        self._spi.configure(baudrate=self._baudrate, polarity=0, phase=0)
+        self._spi.configure(baudrate=self._baudrate, polarity=1, phase=0)
         self._spi.unlock()
 
         # Soft reset; device takes up to 1 ms
         await self._write_reg(R.DEVICE_CONFIG, 0x01)
-        await asyncio.sleep(0.002)
 
         # Verify identity
         buf = await self._read_reg(R.WHO_AM_I, 1)
@@ -245,7 +244,8 @@ class ICM42688_SPI:
         """Write a single byte to a register."""
         await self._spi.alock()
         self._cs.value = False
-        await self._spi.awrite(bytes([reg & 0x7F, val]))
+        buf = bytearray([reg & 0x7F, val])
+        await self._spi.awrite(buf)
         self._cs.value = True
         self._spi.unlock()
 

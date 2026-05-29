@@ -29,7 +29,7 @@ import sdcardio
 import storage
 
 import abusio
-from circuitpython_icm42688 import ICM42688_SPI
+from circuitpython_icm42688 import ICM42688
 
 # ── SPI1: IMU ─────────────────────────────────────────────────────────────────
 imu_cs = digitalio.DigitalInOut(board.GP9)
@@ -37,7 +37,7 @@ imu_cs.direction = digitalio.Direction.OUTPUT
 imu_cs.value = True
 
 imu_spi = abusio.SPI(board.GP10, board.GP11, board.GP8)  # SCK, MOSI, MISO
-imu = ICM42688_SPI(imu_spi, imu_cs)
+imu = ICM42688(imu_spi, imu_cs)
 
 # ── SPI0: Adalogger SD card ───────────────────────────────────────────────────
 sd_spi = abusio.SPI(board.GP18, board.GP19, board.GP16)  # SCK, MOSI, MISO
