@@ -68,6 +68,41 @@ _ODR_MAP = {
 }
 
 
+def _parse_packet(pkt, accel_scale, gyro_scale):
+    """Parse a single 16-byte FIFO packet.
+
+    :param pkt: A 16-byte buffer (bytearray or memoryview).
+    :param accel_scale: Pre-computed accelerometer scale (m/s² per LSB).
+    :param gyro_scale: Pre-computed gyroscope scale (rad/s per LSB).
+    :returns: Dict with keys ``"accel"``, ``"gyro"``, ``"temperature"``,
+              ``"timestamp"``, or ``None`` if the header is not a data packet.
+    """
+    # ICM-42688-P: bit 7 = 1 means non-data message (ODR mismatch, flush);
+    # bit 7 = 0 means a normal sensor data packet.
+    if pkt[0] & 0x80:
+        return None
+    # At least one of accel (bit 6) or gyro (bit 5) must be present.
+    if not (pkt[0] & 0x60):
+        return None
+
+    ax, ay, az = struct.unpack_from(">hhh", pkt, 1)
+    gx, gy, gz = struct.unpack_from(">hhh", pkt, 7)
+
+    temp_raw = pkt[13]
+    if temp_raw >= 128:
+        temp_raw -= 256
+    temperature = temp_raw / 2.0 + 25.0
+
+    timestamp = struct.unpack_from("<H", pkt, 14)[0]
+
+    return {
+        "accel": (ax * accel_scale, ay * accel_scale, az * accel_scale),
+        "gyro":  (gx * gyro_scale,  gy * gyro_scale,  gz * gyro_scale),
+        "temperature": temperature,
+        "timestamp": timestamp,
+    }
+
+
 class ICM42688_SPI:
     """Async SPI driver for the ICM-42688-P.
 
@@ -86,8 +121,8 @@ class ICM42688_SPI:
     """
 
     def __init__(self, spi, cs, *, accel_range=2, gyro_range=250, samplerate=1000, aaf=None, baudrate=8_000_000):
-        if not hasattr(spi, "start_transfer"):
-            raise ImportError("abusio.SPI with DMA support required")
+        if not hasattr(spi, "write"):
+            raise ImportError("abusio.SPI required")
         if accel_range not in _ACCEL_FS_MAP:
             raise ValueError(f"accel_range must be one of {sorted(_ACCEL_FS_MAP)}")
         if gyro_range not in _GYRO_FS_MAP:
@@ -107,9 +142,9 @@ class ICM42688_SPI:
         gyro_fs_reg, gyro_range_dps = _GYRO_FS_MAP[gyro_range]
         odr_reg = _ODR_MAP[samplerate]
 
-        # FS occupies bits [7:4], ODR bits [3:0]
-        self._accel_config = (accel_fs_reg << 4) | odr_reg
-        self._gyro_config  = (gyro_fs_reg  << 4) | odr_reg
+        # FS occupies bits [7:5], ODR bits [3:0]; bit 4 is reserved
+        self._accel_config = (accel_fs_reg << 5) | odr_reg
+        self._gyro_config  = (gyro_fs_reg  << 5) | odr_reg
         self._accel_scale  = accel_range_g * _G / 32768.0
         self._gyro_scale   = gyro_range_dps * _RAD_PER_DEG / 32768.0
         self._aaf          = aaf
@@ -122,14 +157,9 @@ class ICM42688_SPI:
 
     async def initialize(self):
         """Reset and configure the sensor. Must be awaited before calling drain()."""
-        # Configure SPI bus (requires sync lock)
-        while not self._spi.try_lock():
-            await asyncio.sleep(0)
-        self._spi.configure(baudrate=self._baudrate, polarity=1, phase=0)
-        self._spi.unlock()
-
-        # Soft reset; device takes up to 1 ms
+        # Soft reset; device takes up to 1 ms (SPI interface also resets)
         await self._write_reg(R.DEVICE_CONFIG, 0x01)
+        await asyncio.sleep(0.01)  # 10 ms: safe margin for reset to complete
 
         # Verify identity
         buf = await self._read_reg(R.WHO_AM_I, 1)
@@ -153,19 +183,21 @@ class ICM42688_SPI:
             R.FIFO_ACCEL_EN | R.FIFO_GYRO_EN | R.FIFO_TEMP_EN | R.FIFO_TMST_EN,
         )
 
-        # Configure anti-alias filter (Bank 1)
-        await self._set_bank(1)
+        # Configure accel AAF via MREG1 (accel AAF lives in MREG1, not Bank 1)
         if self._aaf is None:
-            # Disable AAF on both accel and gyro
-            await self._write_reg(R.ACCEL_CONFIG_STATIC2, 0x01)  # ACCEL_AAF_DIS
-            await self._write_reg(R.GYRO_CONFIG_STATIC2,  0x01)  # GYRO_AAF_DIS
+            await self._write_mreg1(R.ACCEL_CONFIG_STATIC2, 0x01)  # ACCEL_AAF_DIS
         else:
             delt, deltsqr, bitshift = self._aaf
-            # Accel AAF: DELT in bits [7:2], AAF enabled (bit 0 = 0)
-            await self._write_reg(R.ACCEL_CONFIG_STATIC2, (delt << 2) & 0xFC)
-            await self._write_reg(R.ACCEL_CONFIG_STATIC3, deltsqr & 0xFF)
-            await self._write_reg(R.ACCEL_CONFIG_STATIC4, (bitshift << 4) | ((deltsqr >> 8) & 0x0F))
-            # Gyro AAF: DELT in bits [5:0]
+            await self._write_mreg1(R.ACCEL_CONFIG_STATIC2, (delt << 2) & 0xFC)
+            await self._write_mreg1(R.ACCEL_CONFIG_STATIC3, deltsqr & 0xFF)
+            await self._write_mreg1(R.ACCEL_CONFIG_STATIC4, (bitshift << 4) | ((deltsqr >> 8) & 0x0F))
+
+        # Configure gyro AAF via Bank 1 (gyro AAF is in regular Bank 1)
+        await self._set_bank(1)
+        if self._aaf is None:
+            await self._write_reg(R.GYRO_CONFIG_STATIC2, 0x01)  # GYRO_AAF_DIS
+        else:
+            delt, deltsqr, bitshift = self._aaf
             await self._write_reg(R.GYRO_CONFIG_STATIC3, delt & 0x3F)
             await self._write_reg(R.GYRO_CONFIG_STATIC4, deltsqr & 0xFF)
             await self._write_reg(R.GYRO_CONFIG_STATIC5, (bitshift << 4) | ((deltsqr >> 8) & 0x0F))
@@ -183,7 +215,8 @@ class ICM42688_SPI:
         the values from the last (most recent) packet.
         """
         count_raw = await self._read_reg(R.FIFO_COUNTH, 2)
-        fifo_bytes = ((count_raw[0] & 0x0F) << 8) | count_raw[1]
+        # FIFO_COUNTH bits [4:0] are the upper 5 bits of the 13-bit byte count.
+        fifo_bytes = ((count_raw[0] & 0x1F) << 8) | count_raw[1]
         num_packets = fifo_bytes // R.FIFO_PACKET_SIZE
         if num_packets == 0:
             return []
@@ -194,36 +227,9 @@ class ICM42688_SPI:
         packets = []
         for i in range(num_packets):
             pkt = raw[i * R.FIFO_PACKET_SIZE : (i + 1) * R.FIFO_PACKET_SIZE]
-            header = pkt[0]
-            if not (header & 0x80):       # not a data packet
-                continue
-
-            ax, ay, az = struct.unpack_from(">hhh", pkt, 1)
-            gx, gy, gz = struct.unpack_from(">hhh", pkt, 7)
-
-            # Temperature: 8-bit signed, T°C = raw/2 + 25
-            temp_raw = pkt[13]
-            if temp_raw >= 128:
-                temp_raw -= 256
-            temperature = temp_raw / 2.0 + 25.0
-
-            # Timestamp: 16-bit little-endian, 1 µs per LSB, free-running (~65 ms rollover)
-            timestamp = struct.unpack_from("<H", pkt, 14)[0]
-
-            packets.append({
-                "accel": (
-                    ax * self._accel_scale,
-                    ay * self._accel_scale,
-                    az * self._accel_scale,
-                ),
-                "gyro": (
-                    gx * self._gyro_scale,
-                    gy * self._gyro_scale,
-                    gz * self._gyro_scale,
-                ),
-                "temperature": temperature,
-                "timestamp": timestamp,
-            })
+            result = _parse_packet(pkt, self._accel_scale, self._gyro_scale)
+            if result is not None:
+                packets.append(result)
 
         if packets:
             last = packets[-1]
@@ -240,12 +246,28 @@ class ICM42688_SPI:
         """Switch register bank (0–3). Always restore to bank 0 after Bank 1+ access."""
         await self._write_reg(R.BANK_SEL, bank & 0x07)
 
+    async def _write_mreg1(self, addr, val):
+        """Write one byte to MREG1 (method-register bank 1, Bank 0 context).
+
+        MREG1 contains the accel AAF registers and other advanced config.
+        The write sequence is: select MREG1 via BLK_SEL_W, set address in
+        MADDR_W, write data to M_W, then wait 10 µs.
+        All three registers are in Bank 0.
+        """
+        await self._write_reg(R.BLK_SEL_W, 0x00)   # open MREG1
+        await self._write_reg(R.MADDR_W,   addr)    # set address
+        await self._write_reg(R.M_W,       val)     # write data
+        await asyncio.sleep(0.000010)               # 10 µs settling time
+        await self._write_reg(R.BLK_SEL_W, 0x00)   # close MREG access
+
     async def _write_reg(self, reg, val):
         """Write a single byte to a register."""
-        await self._spi.alock()
+        while not self._spi.try_lock():
+            await asyncio.sleep(0)
+        self._spi.configure(baudrate=self._baudrate, polarity=0, phase=0)
         self._cs.value = False
         buf = bytearray([reg & 0x7F, val])
-        await self._spi.awrite(buf)
+        await self._spi.write(buf)
         self._cs.value = True
         self._spi.unlock()
 
@@ -254,9 +276,11 @@ class ICM42688_SPI:
         cmd = bytearray(n + 1)
         buf = bytearray(n + 1)
         cmd[0] = reg | 0x80
-        await self._spi.alock()
+        while not self._spi.try_lock():
+            await asyncio.sleep(0)
+        self._spi.configure(baudrate=self._baudrate, polarity=0, phase=0)
         self._cs.value = False
-        await self._spi.awrite_readinto(cmd, buf)
+        await self._spi.write_readinto(cmd, buf)
         self._cs.value = True
         self._spi.unlock()
         return buf[1:]

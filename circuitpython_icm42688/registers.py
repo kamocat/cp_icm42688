@@ -23,12 +23,20 @@ INT_STATUS      = 0x2D  # bit 2: FIFO_THS, bit 1: FIFO_FULL, bit 0: DATA_RDY
 # Bank select
 BANK_SEL        = 0x76
 
-# ── Bank 1: Anti-alias filter (AAF) registers ───────────────────────────────
-# Accel (Bank 1)
-ACCEL_CONFIG_STATIC2 = 0x03  # bits [7:2]: ACCEL_AAF_DELT, bit [0]: ACCEL_AAF_DIS
-ACCEL_CONFIG_STATIC3 = 0x04  # ACCEL_AAF_DELTSQR[7:0]
-ACCEL_CONFIG_STATIC4 = 0x05  # bits [7:4]: ACCEL_AAF_BITSHIFT, bits [3:0]: ACCEL_AAF_DELTSQR[11:8]
+# ── MREG1 access registers (Bank 0) ─────────────────────────────────────────
+# ACCEL AAF and other advanced registers live in MREG1 (not regular Bank 1).
+# Write sequence: BLK_SEL_W←0x00, MADDR_W←addr, M_W←data, wait 10µs
+BLK_SEL_W       = 0x79  # bits [1:0]: MREG bank select for write (0=MREG1)
+MADDR_W         = 0x7A  # MREG start address for write
+M_W             = 0x7B  # MREG write data (auto-increments address each write)
 
+# ── MREG1 address space: Accel anti-alias filter ─────────────────────────────
+# Accel AAF registers are in MREG1 (not Bank 1!) at these addresses:
+ACCEL_CONFIG_STATIC2 = 0x03  # MREG1: bits [7:2]: ACCEL_AAF_DELT, bit [0]: ACCEL_AAF_DIS
+ACCEL_CONFIG_STATIC3 = 0x04  # MREG1: ACCEL_AAF_DELTSQR[7:0]
+ACCEL_CONFIG_STATIC4 = 0x05  # MREG1: bits [7:4]: ACCEL_AAF_BITSHIFT, bits [3:0]: ACCEL_AAF_DELTSQR[11:8]
+
+# ── Bank 1: Gyro anti-alias filter (accessible via BANK_SEL) ─────────────────
 # Gyro (Bank 1)
 GYRO_CONFIG_STATIC2  = 0x0B  # bit [1]: GYRO_NF_DIS, bit [0]: GYRO_AAF_DIS
 GYRO_CONFIG_STATIC3  = 0x0C  # bits [5:0]: GYRO_AAF_DELT
