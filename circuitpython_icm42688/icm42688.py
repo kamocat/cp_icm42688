@@ -154,6 +154,8 @@ class ICM42688_SPI:
         self.gyro  = (0.0, 0.0, 0.0)
         self.temperature = 0.0
         self.timestamp = 0
+        self._stall_count = 0
+
 
     async def initialize(self):
         """Reset and configure the sensor. Must be awaited before calling drain()."""
@@ -176,12 +178,28 @@ class ICM42688_SPI:
         await self._write_reg(R.ACCEL_CONFIG0, self._accel_config)
         await self._write_reg(R.GYRO_CONFIG0,  self._gyro_config)
 
-        # Enable FIFO: stream mode, include accel + gyro + temp + timestamp (16-byte packets)
-        await self._write_reg(R.FIFO_CONFIG,  R.FIFO_MODE_STREAM)
+        # Enable FIFO in stop-on-full mode with FIFO_RESUME_PARTIAL_RD set (bit 6
+        # of FIFO_CONFIG1 = 0x40).  STOP mode (FIFO_CONFIG bits[7:6]=0b10) prevents
+        # overflow when the host is delayed by SD writes; the FIFO simply pauses
+        # at ~2064 bytes until drain() empties it.  FIFO_RESUME_PARTIAL_RD allows
+        # drain() to read an arbitrary number of complete packets in one call and
+        # have the FIFO counter remain accurate — without it, reading fewer bytes
+        # than are currently in the FIFO stalls the counter (returns 0xFF).
+        await self._write_reg(R.FIFO_CONFIG,  R.FIFO_MODE_STOP)
         await self._write_reg(
             R.FIFO_CONFIG1,
-            R.FIFO_ACCEL_EN | R.FIFO_GYRO_EN | R.FIFO_TEMP_EN | R.FIFO_TMST_EN,
+            R.FIFO_ACCEL_EN | R.FIFO_GYRO_EN | R.FIFO_TEMP_EN | R.FIFO_TMST_EN
+            | R.FIFO_RESUME_PARTIAL_RD,
         )
+        # Readback to verify registers were written and sensors are running.
+        # Expected: PWR=0f FIFO_CFG=80 FIFO_CFG1=4f ACC=66 GYRO=66
+        pwr_rb   = await self._read_reg(R.PWR_MGMT0, 1)
+        fc_rb    = await self._read_reg(R.FIFO_CONFIG, 1)
+        fc1_rb   = await self._read_reg(R.FIFO_CONFIG1, 1)
+        acc_rb   = await self._read_reg(R.ACCEL_CONFIG0, 1)
+        gyro_rb  = await self._read_reg(R.GYRO_CONFIG0, 1)
+        print(f"INIT: PWR={pwr_rb[0]:02x} FIFO_CFG={fc_rb[0]:02x} "
+              f"FIFO_CFG1={fc1_rb[0]:02x} ACC={acc_rb[0]:02x} GYRO={gyro_rb[0]:02x}")
 
         # Configure accel AAF via MREG1 (accel AAF lives in MREG1, not Bank 1)
         if self._aaf is None:
@@ -213,16 +231,42 @@ class ICM42688_SPI:
 
         Also updates ``self.accel``, ``self.gyro``, ``self.temperature`` with
         the values from the last (most recent) packet.
+
+        Reads exactly the number of complete 16-byte packets present at the time
+        of the FIFO_COUNT read.  FIFO_RESUME_PARTIAL_RD (set in initialize) allows
+        this without stalling the FIFO counter even though new packets may have
+        arrived by the time the data SPI transaction completes.
         """
         count_raw = await self._read_reg(R.FIFO_COUNTH, 2)
-        # FIFO_COUNTH bits [4:0] are the upper 5 bits of the 13-bit byte count.
         fifo_bytes = ((count_raw[0] & 0x1F) << 8) | count_raw[1]
+
+        # Any count above the physical 4096-byte FIFO capacity is impossible and
+        # indicates SPI corruption (MISO stuck high → 0xFF bytes, giving counts
+        # like 7936 or 8191).  Do NOT issue a FIFO_DATA read in this state: the
+        # dummy SPI clocks would advance the FIFO read pointer and silently
+        # discard valid data still accumulating inside the chip.  Back off and
+        # let the chip self-recover; after ~300ms of persistent stall issue a
+        # soft-reset re-initialization to force recovery.
+        if fifo_bytes > 4096:
+            self._stall_count += 1
+            # After ~300ms of persistent stall (~20 drain calls at ~66/s
+            # when stalling), attempt a soft-reset re-initialization.
+            # Exceptions are swallowed so drain() never raises; the chip
+            # may still be unresponsive and we will retry next cycle.
+            if self._stall_count >= 20:
+                self._stall_count = 0
+                try:
+                    await self.initialize()
+                except Exception:
+                    pass
+            return []
+        self._stall_count = 0
+
         num_packets = fifo_bytes // R.FIFO_PACKET_SIZE
         if num_packets == 0:
             return []
 
-        total = num_packets * R.FIFO_PACKET_SIZE
-        raw = await self._read_reg(R.FIFO_DATA, total)
+        raw = await self._read_reg(R.FIFO_DATA, num_packets * R.FIFO_PACKET_SIZE)
 
         packets = []
         for i in range(num_packets):

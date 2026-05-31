@@ -139,6 +139,7 @@ FIFO_ACCEL_EN   = 0x01
 FIFO_GYRO_EN    = 0x02
 FIFO_TEMP_EN    = 0x04
 FIFO_TMST_EN    = 0x08  # include 2-byte timestamp → 16-byte packets
+FIFO_RESUME_PARTIAL_RD = 0x40  # bit 6: allow partial FIFO reads without stalling the counter
 
 # Packet size when ACCEL + GYRO + TEMP + TMST are all enabled:
 # 1 (header) + 6 (accel) + 6 (gyro) + 1 (temp) + 2 (timestamp) = 16 bytes
